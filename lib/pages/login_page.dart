@@ -22,31 +22,21 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
-  void _fillAdminDemo() {
-    _emailController.text = AppStore.adminEmail;
-    _passwordController.text = AppStore.adminPassword;
-    setState(() {});
-  }
-
-  void _fillMemberDemo() {
-    _emailController.text = 'budi@gym.com';
-    _passwordController.text = 'member123';
-    setState(() {});
-  }
-
-  void _submit() {
-    final message = context.read<AppStore>().login(
+  void _submit() async {
+    final message = await context.read<AppStore>().login(
           _emailController.text,
           _passwordController.text,
         );
 
     if (message != null) {
+      if (!mounted) return; 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(message)),
       );
       return;
     }
 
+    if (!mounted) return;
     FocusScope.of(context).unfocus();
   }
 
@@ -124,32 +114,6 @@ class _LoginPageState extends State<LoginPage> {
                         onPressed: _submit,
                         icon: const Icon(Icons.login),
                         label: const Text('Masuk'),
-                      ),
-                      const SizedBox(height: 20),
-                      const Divider(),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Akun Demo',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 12,
-                        children: [
-                          OutlinedButton.icon(
-                            onPressed: _fillAdminDemo,
-                            icon: const Icon(Icons.admin_panel_settings_outlined),
-                            label: const Text('Isi Admin'),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: _fillMemberDemo,
-                            icon: const Icon(Icons.person_outline),
-                            label: const Text('Isi Member'),
-                          ),
-                        ],
                       ),
                     ],
                   ),

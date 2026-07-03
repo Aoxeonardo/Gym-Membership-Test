@@ -4,6 +4,7 @@ import 'history_page.dart';
 import 'member_home_page.dart';
 import 'my_qr_page.dart';
 import 'profile_page.dart';
+import 'purchase_page.dart';
 
 class MemberShell extends StatefulWidget {
   const MemberShell({super.key});
@@ -20,8 +21,10 @@ class _MemberShellState extends State<MemberShell> {
       case 0:
         return 'Home Member';
       case 1:
-        return 'QR Saya';
+        return 'Beli Paket';
       case 2:
+        return 'QR Saya';
+      case 3:
         return 'Riwayat Check-in';
       default:
         return 'Profil';
@@ -32,6 +35,7 @@ class _MemberShellState extends State<MemberShell> {
   Widget build(BuildContext context) {
     final pages = const [
       MemberHomePage(),
+      PurchasePage(),
       MyQrPage(),
       HistoryPage(),
       MemberProfilePage(),
@@ -59,6 +63,10 @@ class _MemberShellState extends State<MemberShell> {
           BottomNavigationBarItem(
             icon: Icon(Icons.home_outlined),
             label: 'Home',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.shopping_cart_outlined),
+            label: 'Beli',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.qr_code_outlined),

@@ -12,19 +12,19 @@ Aplikasi ini dibuat dari proposal **Gym Membership Management System** dan diada
 - QR member
 - Riwayat check-in member
 
-## Demo Login
+## Akun (di database `gym_membership`)
 
 ### Admin
 - Email: `admin@gymfit.com`
 - Password: `admin123`
 
 ### Member
-- Email: `budi@gym.com`
-- Password: `member123`
+- `budi@email.com` / `member123`
+- `sari@email.com` / `member123`
 
-Member demo lain:
-- `sinta@gym.com` / `member123`
-- `andi@gym.com` / `member123`
+> Aplikasi sekarang **online penuh** ke MySQL lewat API (`gym_api`). Tidak ada lagi data contoh /
+> `shared_preferences`. Pastikan server (Laragon) menyala, HP & PC satu WiFi, dan `ApiService.baseUrl`
+> di `lib/data/api_service.dart` sesuai IP PC (`ipconfig` → Wi-Fi IPv4).
 
 ## Cara Menjalankan
 

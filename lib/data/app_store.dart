@@ -1,32 +1,33 @@
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/app_notification.dart';
 import '../models/check_in_record.dart';
 import '../models/member.dart';
 import '../models/membership.dart';
 import '../models/membership_package.dart';
+import '../models/transaction_record.dart';
 import '../models/user_role.dart';
-import 'sample_data.dart';
+import 'api_service.dart';
 
 class AppStore extends ChangeNotifier {
   static const adminEmail = 'admin@gymfit.com';
   static const adminPassword = 'admin123';
   static const adminName = 'Admin Gym';
 
-  SharedPreferences? _prefs;
+  final ApiService _api = ApiService();
 
   bool isInitialized = false;
+  bool isOnline = false; 
   UserRole? currentRole;
   Member? currentMember;
+  String? currentAdminId;
 
   final List<Member> _members = [];
   final List<MembershipPackage> _packages = [];
   final List<Membership> _memberships = [];
   final List<CheckInRecord> _checkins = [];
   final List<AppNotification> _notifications = [];
+  final List<TransactionRecord> _transactions = [];
 
   List<Member> get members => List.unmodifiable(_members);
   List<MembershipPackage> get packages => List.unmodifiable(_packages);
@@ -58,152 +59,97 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> initialize() async {
-    _prefs = await SharedPreferences.getInstance();
-
-    final seedMembers = SampleData.members();
-    final seedPackages = SampleData.packages();
-    final seedMemberships = SampleData.memberships(seedPackages, seedMembers);
-    final seedCheckins = SampleData.checkins(seedMembers, seedMemberships);
-
-    _members
-      ..clear()
-      ..addAll(_readList(
-        key: 'members',
-        fallback: seedMembers,
-        builder: Member.fromJson,
-      ));
-
-    _packages
-      ..clear()
-      ..addAll(_readList(
-        key: 'packages',
-        fallback: seedPackages,
-        builder: MembershipPackage.fromJson,
-      ));
-
-    _memberships
-      ..clear()
-      ..addAll(_readList(
-        key: 'memberships',
-        fallback: seedMemberships,
-        builder: Membership.fromJson,
-      ));
-
-    _checkins
-      ..clear()
-      ..addAll(_readList(
-        key: 'checkins',
-        fallback: seedCheckins,
-        builder: CheckInRecord.fromJson,
-      ));
-
-    _notifications
-      ..clear()
-      ..addAll(_readList(
-        key: 'notifications',
-        fallback: SampleData.notifications(),
-        builder: AppNotification.fromJson,
-      ));
-
+    await _loadFromApi();
     _refreshNotifications();
-    await _saveAll();
     isInitialized = true;
     notifyListeners();
   }
 
-  List<T> _readList<T>({
-    required String key,
-    required List<T> fallback,
-    required T Function(Map<String, dynamic> json) builder,
-  }) {
-    final raw = _prefs?.getString(key);
-    if (raw == null || raw.isEmpty) {
-      return fallback;
-    }
+  Future<bool> _loadFromApi() async {
+    try {
+      final results = await Future.wait([
+        _api.getMembers(),
+        _api.getPackages(),
+        _api.getMemberships(),
+        _api.getCheckins(),
+        _api.getTransactions(),
+      ]);
 
-    final decoded = jsonDecode(raw) as List<dynamic>;
-    return decoded
-        .map((item) => builder(Map<String, dynamic>.from(item as Map)))
-        .toList();
+      _members
+        ..clear()
+        ..addAll(results[0] as List<Member>);
+      _packages
+        ..clear()
+        ..addAll(results[1] as List<MembershipPackage>);
+      _memberships
+        ..clear()
+        ..addAll(results[2] as List<Membership>);
+      _checkins
+        ..clear()
+        ..addAll(results[3] as List<CheckInRecord>);
+      _transactions
+        ..clear()
+        ..addAll(results[4] as List<TransactionRecord>);
+
+      isOnline = true;
+      return true;
+    } catch (e) {
+      debugPrint('Gagal memuat dari API: $e');
+      isOnline = false;
+      return false;
+    }
   }
 
-  Future<void> _saveAll() async {
-    await _prefs?.setString(
-      'members',
-      jsonEncode(_members.map((item) => item.toJson()).toList()),
-    );
-    await _prefs?.setString(
-      'packages',
-      jsonEncode(_packages.map((item) => item.toJson()).toList()),
-    );
-    await _prefs?.setString(
-      'memberships',
-      jsonEncode(_memberships.map((item) => item.toJson()).toList()),
-    );
-    await _prefs?.setString(
-      'checkins',
-      jsonEncode(_checkins.map((item) => item.toJson()).toList()),
-    );
-    await _prefs?.setString(
-      'notifications',
-      jsonEncode(_notifications.map((item) => item.toJson()).toList()),
-    );
+  Future<void> refreshFromApi() async {
+    final ok = await _loadFromApi();
+    if (ok) {
+      _refreshNotifications();
+      notifyListeners();
+    }
   }
 
   DateTime _dateOnly(DateTime value) {
     return DateTime(value.year, value.month, value.day);
   }
 
-  String _generateId(String prefix) {
-    return '$prefix${DateTime.now().microsecondsSinceEpoch}';
-  }
-
-  String _generateMemberCode() {
-    int maxNumber = 0;
-    for (final member in _members) {
-      final digits = member.memberCode.replaceAll(RegExp(r'[^0-9]'), '');
-      final parsed = int.tryParse(digits) ?? 0;
-      if (parsed > maxNumber) {
-        maxNumber = parsed;
-      }
-    }
-    final next = maxNumber + 1;
-    return 'GYM${next.toString().padLeft(3, '0')}';
-  }
-
-  String? login(String email, String password) {
+  Future<String?> login(String email, String password) async {
     final normalizedEmail = email.trim().toLowerCase();
 
-    if (normalizedEmail == adminEmail && password == adminPassword) {
-      currentRole = UserRole.admin;
-      currentMember = null;
-      notifyListeners();
-      return null;
-    }
+    try {
+      final data = await _api.login(normalizedEmail, password);
 
-    Member? foundMember;
-    for (final member in _members) {
-      if (member.email.toLowerCase() == normalizedEmail &&
-          member.password == password &&
-          member.isActive) {
-        foundMember = member;
-        break;
+      if (data['status'] == 'success') {
+        final role = data['role'];
+
+        if (role == 'admin') {
+          currentRole = UserRole.admin;
+          currentAdminId = data['adminId'] as String?;
+          currentMember = null;
+          await refreshFromApi();
+          notifyListeners();
+          return null;
+        }
+
+        if (role == 'member') {
+          currentRole = UserRole.member;
+          currentMember = ApiService.memberFromJson(
+              Map<String, dynamic>.from(data['member'] as Map));
+          await refreshFromApi();
+          notifyListeners();
+          return null;
+        }
       }
-    }
 
-    if (foundMember == null) {
       return 'Email atau password salah.';
+    } catch (e) {
+      return 'Tidak dapat terhubung ke server. Pastikan WiFi & server menyala.';
     }
-
-    currentRole = UserRole.member;
-    currentMember = foundMember;
-    notifyListeners();
-    return null;
   }
 
   void logout() {
     currentRole = null;
     currentMember = null;
+    currentAdminId = null;
     notifyListeners();
   }
 
@@ -295,6 +241,50 @@ class AppStore extends ChangeNotifier {
       ..sort((a, b) => b.checkInTime.compareTo(a.checkInTime));
   }
 
+  List<TransactionRecord> get transactions {
+    final items = List<TransactionRecord>.from(_transactions)
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return List.unmodifiable(items);
+  }
+
+  List<TransactionRecord> transactionsForMember(String memberId) {
+    return _transactions.where((item) => item.memberId == memberId).toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  }
+
+  /// Member membeli paket (quantity = kelipatan durasi). Membership otomatis
+  /// dibuat/diperpanjang di server. Mengembalikan error (null = sukses) dan
+  /// data transaksi untuk nota/report.
+  Future<({String? error, TransactionRecord? transaction})> createTransaction({
+    required String packageId,
+    required int quantity,
+    required String paymentMethod,
+  }) async {
+    final member = currentMember;
+    if (member == null) {
+      return (error: 'Sesi member tidak ditemukan.', transaction: null);
+    }
+
+    try {
+      final trx = await _api.insertTransaction(
+        memberId: member.id,
+        packageId: packageId,
+        quantity: quantity,
+        paymentMethod: paymentMethod,
+      );
+      // Sinkronkan ulang agar status membership & daftar transaksi ter-update.
+      await refreshFromApi();
+      return (error: null, transaction: trx);
+    } on ApiException catch (e) {
+      return (error: e.message, transaction: null);
+    } catch (e) {
+      return (
+        error: 'Koneksi gagal. Pastikan server/database menyala.',
+        transaction: null
+      );
+    }
+  }
+
   int get activeMembersCount {
     final activeIds = _memberships
         .where((item) => membershipStatus(item) == 'active')
@@ -354,9 +344,8 @@ class AppStore extends ChangeNotifier {
       }
     }
 
-    _members.add(
-      Member(
-        id: _generateId('member_'),
+    try {
+      final created = await _api.insertMember(
         name: name.trim(),
         email: email.trim().toLowerCase(),
         password: password.trim(),
@@ -364,15 +353,15 @@ class AppStore extends ChangeNotifier {
         gender: gender,
         birthDate: birthDate,
         address: address.trim(),
-        joinDate: DateTime.now(),
-        memberCode: _generateMemberCode(),
-        isActive: true,
-      ),
-    );
-
-    await _saveAll();
-    notifyListeners();
-    return null;
+      );
+      _members.add(created);
+      notifyListeners();
+      return null;
+    } on ApiException catch (e) {
+      return e.message;
+    } catch (e) {
+      return 'Koneksi gagal. Pastikan server/database menyala.';
+    }
   }
 
   Future<String?> updateMember(Member updatedMember) async {
@@ -388,18 +377,31 @@ class AppStore extends ChangeNotifier {
       return 'Member tidak ditemukan.';
     }
 
-    _members[index] = updatedMember;
+    try {
+      await _api.updateMember(updatedMember);
+      _members[index] = updatedMember;
 
-    if (currentMember?.id == updatedMember.id) {
-      currentMember = updatedMember;
+      if (currentMember?.id == updatedMember.id) {
+        currentMember = updatedMember;
+      }
+
+      notifyListeners();
+      return null;
+    } on ApiException catch (e) {
+      return e.message;
+    } catch (e) {
+      return 'Koneksi gagal. Pastikan server/database menyala.';
     }
-
-    await _saveAll();
-    notifyListeners();
-    return null;
   }
 
   Future<void> deleteMember(String memberId) async {
+    try {
+      await _api.deleteMember(memberId);
+    } catch (e) {
+      debugPrint('Gagal menghapus member di server: $e');
+      return;
+    }
+
     _members.removeWhere((item) => item.id == memberId);
     _memberships.removeWhere((item) => item.memberId == memberId);
     _checkins.removeWhere((item) => item.memberId == memberId);
@@ -410,7 +412,6 @@ class AppStore extends ChangeNotifier {
       currentRole = null;
     }
 
-    await _saveAll();
     notifyListeners();
   }
 
@@ -421,19 +422,20 @@ class AppStore extends ChangeNotifier {
     required String description,
     required bool isActive,
   }) async {
-    _packages.add(
-      MembershipPackage(
-        id: _generateId('package_'),
+    try {
+      final created = await _api.insertPackage(
         name: name.trim(),
         durationDays: durationDays,
         price: price,
         description: description.trim(),
         isActive: isActive,
-      ),
-    );
-
-    await _saveAll();
-    notifyListeners();
+        adminId: currentAdminId,
+      );
+      _packages.add(created);
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Gagal menambah paket di server: $e');
+    }
   }
 
   Future<void> updatePackage(MembershipPackage updatedPackage) async {
@@ -442,9 +444,13 @@ class AppStore extends ChangeNotifier {
       return;
     }
 
-    _packages[index] = updatedPackage;
-    await _saveAll();
-    notifyListeners();
+    try {
+      await _api.updatePackage(updatedPackage);
+      _packages[index] = updatedPackage;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Gagal mengubah paket di server: $e');
+    }
   }
 
   Future<String?> deletePackage(String packageId) async {
@@ -453,10 +459,16 @@ class AppStore extends ChangeNotifier {
       return 'Paket tidak bisa dihapus karena sudah dipakai membership.';
     }
 
-    _packages.removeWhere((item) => item.id == packageId);
-    await _saveAll();
-    notifyListeners();
-    return null;
+    try {
+      await _api.deletePackage(packageId);
+      _packages.removeWhere((item) => item.id == packageId);
+      notifyListeners();
+      return null;
+    } on ApiException catch (e) {
+      return e.message;
+    } catch (e) {
+      return 'Koneksi gagal. Pastikan server/database menyala.';
+    }
   }
 
   Future<String?> createMembership({
@@ -492,21 +504,25 @@ class AppStore extends ChangeNotifier {
 
     final endDate = startDate.add(Duration(days: selectedPackage.durationDays - 1));
 
-    _memberships.add(
-      Membership(
-        id: _generateId('membership_'),
+    try {
+      final created = await _api.insertMembership(
         memberId: memberId,
         packageId: packageId,
+        assignedBy: currentAdminId,
         startDate: _dateOnly(startDate),
         endDate: _dateOnly(endDate),
         priceAtPurchase: selectedPackage.price,
-      ),
-    );
+      );
+      _memberships.add(created);
 
-    _refreshNotifications();
-    await _saveAll();
-    notifyListeners();
-    return null;
+      _refreshNotifications();
+      notifyListeners();
+      return null;
+    } on ApiException catch (e) {
+      return e.message;
+    } catch (e) {
+      return 'Koneksi gagal. Pastikan server/database menyala.';
+    }
   }
 
   Future<String?> processCheckIn(String memberCode) async {
@@ -520,22 +536,20 @@ class AppStore extends ChangeNotifier {
       return 'Membership member ini sedang tidak aktif.';
     }
 
-    _checkins.insert(
-      0,
-      CheckInRecord(
-        id: _generateId('checkin_'),
+    try {
+      final created = await _api.insertCheckin(
         memberId: member.id,
         membershipId: membership.id,
-        checkInTime: DateTime.now(),
-        method: 'QR Manual',
-        status: 'Berhasil',
-        note: 'Check-in berhasil',
-      ),
-    );
+      );
+      _checkins.insert(0, created);
 
-    await _saveAll();
-    notifyListeners();
-    return null;
+      notifyListeners();
+      return null;
+    } on ApiException catch (e) {
+      return e.message;
+    } catch (e) {
+      return 'Koneksi gagal. Pastikan server/database menyala.';
+    }
   }
 
   Future<void> markNotificationAsRead(String notificationId) async {
@@ -545,7 +559,6 @@ class AppStore extends ChangeNotifier {
     }
 
     _notifications[index] = _notifications[index].copyWith(isRead: true);
-    await _saveAll();
     notifyListeners();
   }
 
@@ -553,7 +566,6 @@ class AppStore extends ChangeNotifier {
     for (int index = 0; index < _notifications.length; index++) {
       _notifications[index] = _notifications[index].copyWith(isRead: true);
     }
-    await _saveAll();
     notifyListeners();
   }
 

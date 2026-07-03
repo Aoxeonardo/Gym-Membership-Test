@@ -232,12 +232,14 @@ class _MembershipFormDialogState extends State<_MembershipFormDialog> {
           child: Column(
             children: [
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 value: _selectedMemberId,
                 items: members
                     .map(
                       (item) => DropdownMenuItem(
                         value: item.id,
-                        child: Text('${item.name} (${item.memberCode})'),
+                        child: Text('${item.name} (${item.memberCode})',
+                        overflow: TextOverflow.ellipsis,),
                       ),
                     )
                     .toList(),
@@ -250,6 +252,7 @@ class _MembershipFormDialogState extends State<_MembershipFormDialog> {
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 value: _selectedPackageId,
                 items: packages
                     .map(
@@ -257,6 +260,7 @@ class _MembershipFormDialogState extends State<_MembershipFormDialog> {
                         value: item.id,
                         child: Text(
                           '${item.name} - ${formatCurrency(item.price)}',
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     )
